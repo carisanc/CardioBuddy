@@ -35,6 +35,7 @@ La carpeta `windows/` tiene un script por paso. Se abren con doble clic, en orde
 | `3_servidor.bat` | Instala dependencias, levanta el servidor y muestra la IP de la PC | Siempre, y se deja abierta. Debe decir `MQTT conectado (Success)` |
 | `4_simulador.bat` | Simula el ESP32 por MQTT, con un pico cada 30 s | Solo para probar sin hardware |
 | `5_ver_trafico_mqtt.bat` | Muestra los mensajes crudos que llegan al broker | Para depurar |
+| `6_probar_correo.bat` | Envía un correo de prueba con la configuración del `.env` | Después de configurar el correo (ver abajo) |
 
 Después:
 
@@ -88,6 +89,36 @@ docker compose up --build
 
 Panel en <http://localhost:8000>, broker MQTT en el puerto 1883.
 
+## Aviso por correo real
+
+Sin configuración, el aviso es **simulado**: el panel dice "(simulado)" y no sale ningún correo. Para que sea real:
+
+1. Copia `.env.example` como `.env` en la raíz del proyecto (en CMD: `copy .env.example .env`). El archivo `.env` está en `.gitignore`, así que las claves no se suben a GitHub.
+2. Completa **una** de estas opciones:
+
+**Opción A: Gmail por SMTP (la más simple, llega a cualquier correo)**
+
+1. En la cuenta de Gmail que enviará los avisos, activa la verificación en dos pasos (<https://myaccount.google.com/security>).
+2. Crea una contraseña de aplicación en <https://myaccount.google.com/apppasswords>. Es un código de 16 caracteres; quítale los espacios.
+3. En `.env`:
+```
+CB_SMTP_HOST=smtp.gmail.com
+CB_SMTP_PORT=587
+CB_SMTP_USER=tucuenta@gmail.com
+CB_SMTP_PASS=abcdefghijklmnop
+```
+
+**Opción B: API de Resend (por HTTPS, sirve si la red bloquea el puerto 587)**
+
+1. Crea una cuenta en <https://resend.com> y una API key.
+2. En `.env`: `CB_RESEND_API_KEY=re_...`
+3. Sin un dominio propio verificado, Resend solo entrega al correo con el que creaste la cuenta, así que en el formulario del perfil hay que usar ese mismo correo. Para enviar a cualquier padre hay que verificar un dominio en Resend y poner un remitente de ese dominio en `CB_MAIL_FROM`.
+
+3. Verifica: `windows\6_probar_correo.bat` (o `python herramientas/probar_correo.py destino@correo.com`). Si falla, muestra el error real: clave incorrecta, puerto bloqueado, etc.
+4. Reinicia `3_servidor.bat`. En `http://localhost:8000/api/estado` debe aparecer `"correo":"smtp"` o `"resend"`. Cuando salte una alerta, el banner dirá "Se envió un aviso a ..." sin la palabra "(simulado)".
+
+El correo solo lleva el nombre, la lectura crítica y el enlace al panel, sin historial clínico. Gmail limita el envío a unos 500 correos al día, de sobra para esta demo.
+
 ## Firmware del ESP32
 
 1. Instala en Arduino IDE el soporte de placas ESP32 y las librerías listadas al inicio de `firmware/cardiobuddy_esp32/cardiobuddy_esp32.ino`.
@@ -104,11 +135,13 @@ Si usan otro sensor de pulso (no MAX30102), basta con reemplazar el cálculo de 
 | `CB_DEVICE_TOKEN` | Token que el dispositivo envía con cada lectura | `cambia-este-token` |
 | `CB_MQTT_HOST` / `CB_MQTT_PORT` | Broker MQTT; vacío desactiva MQTT | vacío / 1883 |
 | `CB_MQTT_USER` / `CB_MQTT_PASS` | Credenciales del broker | vacío |
-| `CB_SMTP_HOST`, `CB_SMTP_PORT`, `CB_SMTP_USER`, `CB_SMTP_PASS` | Envío real del aviso por correo; vacío = aviso simulado | vacío / 587 |
+| `CB_SMTP_HOST`, `CB_SMTP_PORT`, `CB_SMTP_USER`, `CB_SMTP_PASS` | Correo real por SMTP | vacío / 587 |
+| `CB_RESEND_API_KEY` | Correo real por la API HTTP de Resend (tiene prioridad sobre SMTP) | vacío |
+| `CB_MAIL_FROM` | Remitente del aviso | `CB_SMTP_USER` |
 | `CB_PANEL_URL` | Enlace al panel que va en el correo | `http://localhost:8000` |
 | `CB_DB` | Archivo SQLite | `backend/cardiobuddy.db` |
 
-Con Gmail se usa `smtp.gmail.com`, puerto 587 y una "contraseña de aplicación".
+Las variables se pueden poner en un archivo `.env` en la raíz del proyecto (ver la sección siguiente); el servidor lo carga solo.
 
 ## Lógica de alertas (Sección III-E)
 

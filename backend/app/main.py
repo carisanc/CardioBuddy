@@ -10,18 +10,21 @@ import asyncio
 import json
 import logging
 import os
-import smtplib
 import sqlite3
 import threading
 import time
-from email.message import EmailMessage
 from pathlib import Path
+
+from .entorno import cargar_env
+
+cargar_env()  # .env de la raíz del proyecto; debe correr antes de leer os.getenv
 
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 
+from .correo import enviar_correo, modo as modo_correo
 from .clasificacion import (ENFRIAMIENTO_S, LECTURAS_PARA_ALERTA, SPO2_MIN,
                             estado_fc, estado_spo2, fc_max)
 
@@ -38,10 +41,6 @@ MQTT_PORT = int(os.getenv("CB_MQTT_PORT", "1883"))
 MQTT_USER = os.getenv("CB_MQTT_USER", "")
 MQTT_PASS = os.getenv("CB_MQTT_PASS", "")
 PANEL_URL = os.getenv("CB_PANEL_URL", "http://localhost:8000")
-SMTP_HOST = os.getenv("CB_SMTP_HOST", "")          # vacío = aviso simulado
-SMTP_PORT = int(os.getenv("CB_SMTP_PORT", "587"))
-SMTP_USER = os.getenv("CB_SMTP_USER", "")
-SMTP_PASS = os.getenv("CB_SMTP_PASS", "")
 OFFLINE_S = 5  # sin lecturas por más de 5 s = dispositivo desconectado
 
 app = FastAPI(title="CardioBuddy API")
@@ -137,25 +136,6 @@ _ultima_lectura: dict[str, float] = {}
 
 
 # ---------------------------------------------------------------- aviso por correo
-def enviar_correo(destino: str, asunto: str, cuerpo: str) -> bool:
-    if not SMTP_HOST:
-        log.info("AVISO SIMULADO a %s: %s", destino, asunto)
-        return False
-    try:
-        m = EmailMessage()
-        m["From"], m["To"], m["Subject"] = SMTP_USER, destino, asunto
-        m.set_content(cuerpo)
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as s:
-            s.starttls()
-            if SMTP_USER:
-                s.login(SMTP_USER, SMTP_PASS)
-            s.send_message(m)
-        return True
-    except Exception as e:  # no detiene el monitoreo
-        log.error("No se pudo enviar el correo: %s", e)
-        return False
-
-
 # ---------------------------------------------------------------- procesamiento
 async def procesar(l: Lectura):
     ts = l.ts or time.time()
@@ -277,7 +257,7 @@ def reconocer(eid: int):
 
 @app.get("/api/estado")
 def estado():
-    return {"mqtt": bool(MQTT_HOST), "correo_real": bool(SMTP_HOST)}
+    return {"mqtt": bool(MQTT_HOST), "correo": modo_correo(), "correo_real": modo_correo() != "simulado"}
 
 
 @app.websocket("/ws/{dispositivo}")
